@@ -55,7 +55,7 @@ GitHub Actions CI/CD
 | Orchestration | Kubernetes (Minikube) |
 | CI/CD | GitHub Actions |
 | Data Versioning | DVC |
-| Class Imbalance | SMOTE |
+| Class Imbalance | Class weights (SMOTENC optional) |
 
 ---
 
@@ -68,11 +68,15 @@ ML-Serving-for-fraude-detetction/
 |   |-- FraudTrain.csv          (not tracked by git - see below)
 |   |-- FraudTest.csv           (not tracked by git - see below)
 |
-|-- dvc-pipeline/
+|-- fraudshield/
+|   |-- features.py             (feature engineering shared by pipeline and API)
+|   |-- modeling.py             (threshold selection, class weights)
+|
+|-- dvc-pipeline2/
 |   |-- src/
-|   |   |-- 1_preprocess.py     (load, clean, feature engineering, encode)
-|   |   |-- 2_train.py          (SMOTE, scale, train RF + XGBoost)
-|   |   |-- 3_evaluate.py       (predict, metrics, confusion matrix)
+|   |   |-- 1_preprocess.py     (card history features, encoder fitted on train)
+|   |   |-- 2_train.py          (class weights, validation threshold, RF + XGBoost)
+|   |   |-- 3_evaluate.py       (ROC-AUC / PR-AUC on probabilities, metrics)
 |   |-- dvc.yaml                (pipeline definition)
 |   |-- params.yaml             (all configurable parameters)
 |
@@ -91,12 +95,15 @@ ML-Serving-for-fraude-detetction/
 |-- models/                     (created by DVC pipeline)
 |   |-- xgboost.pkl
 |   |-- random_forest.pkl
-|   |-- scaler.pkl
+|   |-- encoder.pkl             (categorical encoder, fitted on train only)
+|   |-- metadata.json           (feature order + decision thresholds)
 |
 |-- metrics/                    (created by DVC pipeline)
 |   |-- scores.json
 |
-|-- main.py                     (FastAPI application)
+|-- tests/                      (pytest: features + API)
+|-- static/index.html           (web UI)
+|-- fast_api.py                 (FastAPI application)
 |-- Dockerfile
 |-- requirements.txt
 |-- .gitignore
@@ -115,7 +122,7 @@ data/FraudTrain.csv
 data/FraudTest.csv
 ```
 
-The dataset contains real credit card transactions labeled as fraud or legitimate. It has a heavy class imbalance (fraud is less than 1% of transactions) which is handled using SMOTE during training.
+The dataset contains real credit card transactions labeled as fraud or legitimate. It has a heavy class imbalance (fraud is less than 1% of transactions), handled with class weights (`scale_pos_weight` for XGBoost, `class_weight` for Random Forest). SMOTENC can be switched on in `params.yaml`; plain SMOTE is not used because it would interpolate label-encoded categories into codes that mean nothing.
 
 ---
 
@@ -146,15 +153,14 @@ Download from the Kaggle link above and place in `data/`.
 ### 4. Run the DVC pipeline
 
 ```bash
-dvc init
-cd dvc-pipeline
+cd dvc-pipeline2
 python -m dvc repro
 ```
 
 This runs all 3 stages in order:
-- Preprocessing: cleans data, extracts features, encodes categoricals
-- Training: applies SMOTE, scales features, trains both models
-- Evaluation: generates metrics and saves to metrics/scores.json
+- Preprocessing: per-card history features, age at transaction time, haversine distance in km, categorical encoder fitted on train only (unseen values map to -1)
+- Training: holds out the most recent 20% of training data to choose each model's decision threshold, then refits on all training data
+- Evaluation: ROC-AUC and PR-AUC from probabilities, precision/recall/F1 at the chosen threshold, saved to metrics/scores.json
 
 ### 5. View metrics
 
@@ -166,10 +172,17 @@ python -m dvc metrics show
 
 ```bash
 cd ..
-python -m uvicorn main:app --reload --port 8000
+python -m uvicorn fast_api:app --reload --port 8000
 ```
 
-API docs available at: http://localhost:8000/docs
+Web UI: http://localhost:8000 — API docs: http://localhost:8000/docs
+
+### 7. Run the tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
 
 ---
 
@@ -177,33 +190,41 @@ API docs available at: http://localhost:8000/docs
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| / | GET | Welcome message |
+| / | GET | Web UI |
 | /health | GET | Health check |
 | /predict | POST | Predict fraud for a transaction |
 
 ### Sample Request
 
+The request carries the raw transaction plus aggregates of the card's earlier
+transactions. The API is stateless, so the caller (or a feature store) supplies
+those aggregates. Use `null` for `seconds_since_last_txn` and `card_mean_amt`
+when the card has no earlier transaction.
+
 ```json
 POST /predict
 
 {
-  "merchant": 319,
-  "category": 10,
+  "trans_date_trans_time": "2020-06-21 12:14:25",
+  "merchant": "fraud_Kirlin and Sons",
+  "category": "personal_care",
   "amt": 2.86,
-  "gender": 1,
-  "city": 157,
-  "state": 39,
+  "gender": "M",
+  "city": "Columbia",
+  "state": "SC",
   "zip": 29209,
   "lat": 33.9659,
   "long": -80.9355,
   "city_pop": 333497,
-  "job": 275,
-  "unix_time": 1371816865,
+  "job": "Mechanical engineer",
+  "dob": "1968-03-19",
   "merch_lat": 33.986391,
   "merch_long": -81.200714,
-  "hour": 12,
-  "age": 58,
-  "distance": 0.266004
+  "seconds_since_last_txn": 86400,
+  "txn_count_1h": 0,
+  "txn_count_24h": 1,
+  "card_mean_amt": 45.10,
+  "merchant_seen_before": true
 }
 ```
 
@@ -214,7 +235,8 @@ POST /predict
   "prediction": 0,
   "label": "LEGIT",
   "fraud_probability": 0.0231,
-  "legit_probability": 0.9769
+  "legit_probability": 0.9769,
+  "threshold": 0.9327
 }
 ```
 
@@ -266,9 +288,13 @@ Every push to the `main` branch automatically:
 
 1. Sets up Python environment
 2. Installs dependencies
-3. Runs tests
-4. Builds Docker image
+3. Runs the test suite (a failing test fails the pipeline)
+4. Builds Docker image (pushes to `main` only, not pull requests)
 5. Pushes to Docker Hub with `latest` tag and commit SHA tag
+
+The image copies `models/` from the build context. The models are tracked by
+DVC, not git, so CI needs a configured DVC remote and a `dvc pull` step before
+the build; without one the image has no model files and the API will not start.
 
 Pipeline defined in `.github/workflows/ci.yml`.
 
@@ -280,8 +306,27 @@ Required GitHub Secrets:
 
 ## Model Performance
 
+Test set: `FraudTest.csv` (555,719 transactions, 2,145 fraud), which comes after
+the training period. Thresholds are chosen on the most recent 20% of the
+training data, never on the test set. AUCs are computed from probabilities.
+
 | Metric | Random Forest | XGBoost |
 |--------|--------------|---------|
+| Precision (Fraud) | 0.85 | 0.86 |
+| Recall (Fraud) | 0.79 | 0.81 |
+| F1 Score (Fraud) | 0.82 | 0.84 |
+| ROC AUC | 0.990 | 0.997 |
+| PR AUC | 0.864 | 0.899 |
+| Threshold (from validation) | 0.44 | 0.93 |
+
+The API serves XGBoost. PR AUC is the more telling number here: with 0.4% fraud,
+ROC AUC stays high even for weak models.
+
+Previous version, for comparison: XGBoost precision 0.06 / recall 0.93 / F1 0.10
+at a fixed 0.3 threshold; Random Forest ROC AUC was reported as 0.84 because it
+was computed on 0/1 predictions (0.96 from probabilities).
+
+--------|--------------|---------|
 | Precision (Fraud) | 0.59 | 0.06 |
 | Recall (Fraud) | 0.69 | 0.93 |
 | F1 Score (Fraud) | 0.64 | 0.10 |

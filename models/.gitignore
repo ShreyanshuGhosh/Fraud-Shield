@@ -1,3 +1,4 @@
 /random_forest.pkl
 /xgboost.pkl
-/scaler.pkl
+/encoder.pkl
+/metadata.json

@@ -5,117 +5,93 @@ DVC Stage 3: MODEL EVALUATION
 
 Reads from:   ../models/random_forest.pkl
               ../models/xgboost.pkl
-              ../data/X_test_scaled.csv
-              ../data/y_test.csv
+              ../models/metadata.json
+              ../data/processed_test.csv
 Writes to:    ../metrics/scores.json
 
+ROC-AUC and PR-AUC are computed from predicted probabilities. Precision,
+recall and F1 use the threshold chosen on validation data in stage 2.
+
 RUN: python src/3_evaluate.py
-  OR: dvc repro evaluate  (from inside dvc-pipeline/)
+  OR: dvc repro evaluate  (from inside dvc-pipeline2/)
 
 View metrics:
   dvc metrics show
   dvc metrics diff
 """
 
-import pandas as pd
-import numpy as np
-import yaml
-import os
 import json
+import os
+
 import joblib
+import pandas as pd
+import yaml
 from sklearn.metrics import (
-    confusion_matrix,
-    classification_report,
-    roc_auc_score
+    average_precision_score, classification_report, confusion_matrix,
+    roc_auc_score,
 )
 
 # ── Load params ───────────────────────────────────────────────
 with open("params.yaml", encoding="utf-8") as f:
     params = yaml.safe_load(f)
 
-X_TEST_SCALED   = params["data"]["X_test_scaled"]
-Y_TEST          = params["data"]["y_test"]
-MODELS_DIR      = params["data"]["models_dir"]      # ../models
-METRICS_DIR     = params["data"]["metrics_dir"]     # ../metrics
-XGB_THRESHOLD   = params["evaluate"]["xgb_threshold"]
+PROCESSED_TEST = params["data"]["processed_test"]
+MODELS_DIR     = params["data"]["models_dir"]
+METRICS_DIR    = params["data"]["metrics_dir"]
+
+PREFIX = {"random_forest": "rf", "xgboost": "xgb"}
 
 
-def load_models():
-    model1 = joblib.load(os.path.join(MODELS_DIR, "random_forest.pkl"))
-    model2 = joblib.load(os.path.join(MODELS_DIR, "xgboost.pkl"))
-    print("[INFO] Both models loaded.")
-    return model1, model2
-
-
-def load_test_data():
-    X_test = pd.read_csv(X_TEST_SCALED).values
-    y_test = pd.read_csv(Y_TEST).values.ravel()
-    print(f"[INFO] Test data: {X_test.shape}")
-    return X_test, y_test
-
-
-def evaluate_random_forest(model1, X_test, y_test):
-    print("\n" + "="*50)
-    print("  MODEL 1: RANDOM FOREST")
-    print("="*50)
-    y_pred = model1.predict(X_test)
+def evaluate(name, model, threshold, X_test, y_test):
+    print("\n" + "=" * 50)
+    print(f"  {name.upper()}  (threshold={threshold:.4f}, from validation)")
+    print("=" * 50)
+    y_prob = model.predict_proba(X_test)[:, 1]
+    y_pred = (y_prob >= threshold).astype(int)
     print(confusion_matrix(y_test, y_pred))
-    print(classification_report(y_test, y_pred))
-    roc = roc_auc_score(y_test, y_pred)
-    print(f"ROC AUC: {roc:.4f}")
+    print(classification_report(y_test, y_pred, digits=4))
 
-    r = classification_report(y_test, y_pred, output_dict=True)
-    return {
-        "rf_precision_fraud": round(r["1"]["precision"], 4),
-        "rf_recall_fraud":    round(r["1"]["recall"], 4),
-        "rf_f1_fraud":        round(r["1"]["f1-score"], 4),
-        "rf_roc_auc":         round(roc, 4),
-    }
-
-
-def evaluate_xgboost(model2, X_test, y_test):
-    print("\n" + "="*50)
-    print(f"  MODEL 2: XGBOOST  (threshold={XGB_THRESHOLD})")
-    print("="*50)
-    y_prob = model2.predict_proba(X_test)[:, 1]
-    y_pred = (y_prob > XGB_THRESHOLD).astype(int)
-    print(confusion_matrix(y_test, y_pred))
-    print(classification_report(y_test, y_pred))
     roc = roc_auc_score(y_test, y_prob)
-    print(f"ROC AUC: {roc:.4f}")
+    pr = average_precision_score(y_test, y_prob)
+    print(f"ROC AUC: {roc:.4f} | PR AUC: {pr:.4f}")
 
     r = classification_report(y_test, y_pred, output_dict=True)
+    p = PREFIX[name]
     return {
-        "xgb_precision_fraud": round(r["1"]["precision"], 4),
-        "xgb_recall_fraud":    round(r["1"]["recall"], 4),
-        "xgb_f1_fraud":        round(r["1"]["f1-score"], 4),
-        "xgb_roc_auc":         round(roc, 4),
-        "xgb_threshold":       XGB_THRESHOLD,
+        f"{p}_precision_fraud": round(r["1"]["precision"], 4),
+        f"{p}_recall_fraud":    round(r["1"]["recall"], 4),
+        f"{p}_f1_fraud":        round(r["1"]["f1-score"], 4),
+        f"{p}_roc_auc":         round(roc, 4),
+        f"{p}_pr_auc":          round(pr, 4),
+        f"{p}_threshold":       round(threshold, 4),
     }
-
-
-def save_metrics(rf_metrics, xgb_metrics):
-    os.makedirs(METRICS_DIR, exist_ok=True)
-    all_metrics = {**rf_metrics, **xgb_metrics}
-    path = os.path.join(METRICS_DIR, "scores.json")
-    with open(path, "w") as f:
-        json.dump(all_metrics, f, indent=2)
-    print(f"\n[INFO] Metrics saved: {path}")
-    print(json.dumps(all_metrics, indent=2))
 
 
 def main():
-    print("\n" + "="*50)
+    print("\n" + "=" * 50)
     print("  STAGE 3: EVALUATION")
-    print("="*50)
-    model1, model2   = load_models()
-    X_test, y_test   = load_test_data()
-    rf_metrics       = evaluate_random_forest(model1, X_test, y_test)
-    xgb_metrics      = evaluate_xgboost(model2, X_test, y_test)
-    save_metrics(rf_metrics, xgb_metrics)
+    print("=" * 50)
+    with open(os.path.join(MODELS_DIR, "metadata.json"), encoding="utf-8") as f:
+        metadata = json.load(f)
+
+    test_df = pd.read_csv(PROCESSED_TEST)
+    X_test = test_df[metadata["feature_columns"]]
+    y_test = test_df["is_fraud"].to_numpy()
+    print(f"[INFO] Test data: {X_test.shape}")
+
+    all_metrics = {}
+    for name in PREFIX:
+        model = joblib.load(os.path.join(MODELS_DIR, f"{name}.pkl"))
+        all_metrics.update(
+            evaluate(name, model, metadata["thresholds"][name], X_test, y_test))
+
+    os.makedirs(METRICS_DIR, exist_ok=True)
+    path = os.path.join(METRICS_DIR, "scores.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(all_metrics, f, indent=2)
+    print(f"\n[INFO] Metrics saved: {path}")
+    print(json.dumps(all_metrics, indent=2))
     print("\n[DONE] Evaluation complete.")
-    print("\nCompare runs:  dvc metrics show")
-    print("Diff runs:     dvc metrics diff")
 
 
 if __name__ == "__main__":

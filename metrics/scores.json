@@ -1,11 +1,14 @@
 {
-  "rf_precision_fraud": 0.5883,
-  "rf_recall_fraud": 0.6914,
-  "rf_f1_fraud": 0.6357,
-  "rf_roc_auc": 0.8448,
-  "xgb_precision_fraud": 0.0555,
-  "xgb_recall_fraud": 0.9287,
-  "xgb_f1_fraud": 0.1048,
-  "xgb_roc_auc": 0.978,
-  "xgb_threshold": 0.3
+  "rf_precision_fraud": 0.8491,
+  "rf_recall_fraud": 0.7949,
+  "rf_f1_fraud": 0.8211,
+  "rf_roc_auc": 0.9897,
+  "rf_pr_auc": 0.8643,
+  "rf_threshold": 0.4448,
+  "xgb_precision_fraud": 0.8644,
+  "xgb_recall_fraud": 0.814,
+  "xgb_f1_fraud": 0.8384,
+  "xgb_roc_auc": 0.9972,
+  "xgb_pr_auc": 0.8988,
+  "xgb_threshold": 0.9327
 }

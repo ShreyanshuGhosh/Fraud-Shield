@@ -11,10 +11,14 @@ stages:
       hash: md5
       md5: 9723893e5492dc0551036edcf596e284
       size: 351238196
+    - path: ../fraudshield/features.py
+      hash: md5
+      md5: 61564d6cb03d2a0b1bbbc0aa81743a7e
+      size: 5089
     - path: src/1_preprocess.py
       hash: md5
-      md5: 2cdc992e6d6074009224afe3007609e3
-      size: 3707
+      md5: 43fb243039cb7b7f19c0e4ce35e07f0b
+      size: 4288
     params:
       params.yaml:
         data:
@@ -22,111 +26,96 @@ stages:
           test_path: ../data/FraudTest.csv
           processed_train: ../data/processed_train.csv
           processed_test: ../data/processed_test.csv
-          X_test_scaled: ../data/X_test_scaled.csv
-          y_test: ../data/y_test.csv
           models_dir: ../models
           metrics_dir: ../metrics
-        preprocess:
-          cols_to_drop:
-          - 'Unnamed: 0'
-          - cc_num
-          - first
-          - last
-          - street
-          - trans_num
-          cat_cols:
-          - merchant
-          - category
-          - gender
-          - city
-          - state
-          - job
-          current_year: 2026
     outs:
     - path: ../data/processed_test.csv
       hash: md5
-      md5: ba68337cc603dc3b5d7a8b8b8bf66660
-      size: 63343178
+      md5: d4745c7c0dd03b257de6949d7b85880e
+      size: 84664966
     - path: ../data/processed_train.csv
       hash: md5
-      md5: 95e95a9cf7264388177018ee5fd09c5f
-      size: 147849898
+      md5: ac4e6a04faf05743b99835299694f191
+      size: 197601548
+    - path: ../models/encoder.pkl
+      hash: md5
+      md5: 9f5b5b704ed88b64e073a3859d52690e
+      size: 42618
   train:
     cmd: python src/2_train.py
     deps:
-    - path: ../data/processed_test.csv
-      hash: md5
-      md5: ba68337cc603dc3b5d7a8b8b8bf66660
-      size: 63343178
     - path: ../data/processed_train.csv
       hash: md5
-      md5: 95e95a9cf7264388177018ee5fd09c5f
-      size: 147849898
+      md5: ac4e6a04faf05743b99835299694f191
+      size: 197601548
+    - path: ../fraudshield/features.py
+      hash: md5
+      md5: 61564d6cb03d2a0b1bbbc0aa81743a7e
+      size: 5089
+    - path: ../fraudshield/modeling.py
+      hash: md5
+      md5: cf72220974a3171ba5d981b364abf218
+      size: 933
     - path: src/2_train.py
       hash: md5
-      md5: acf9058dae2767d38a98fb3eca2faf3b
-      size: 4602
+      md5: 5b67a7d0928f07d4fe7dbc84b5e2a538
+      size: 5145
     params:
       params.yaml:
         train:
           random_state: 42
-          smote: true
+          imbalance: class_weight
+          smotenc_sampling_strategy: 0.1
+          val_fraction: 0.2
+          refit_on_full_train: true
           random_forest:
             n_estimators: 100
+            min_samples_leaf: 5
+            n_jobs: -1
             random_state: 42
           xgboost:
-            n_estimators: 100
+            n_estimators: 300
             learning_rate: 0.1
+            max_depth: 6
+            n_jobs: -1
     outs:
-    - path: ../data/X_test_scaled.csv
+    - path: ../models/metadata.json
       hash: md5
-      md5: ac2786dd1bc9f9708726d719f4528a13
-      size: 185443758
-    - path: ../data/y_test.csv
-      hash: md5
-      md5: 307fc05a44b8c5177825db0d2d4086d2
-      size: 1667167
+      md5: 5c3b4e3ed28e86e31e7a101cf71cd45e
+      size: 552
     - path: ../models/random_forest.pkl
       hash: md5
-      md5: 0bf6fa176c2aaf345a7cf2249fd1d413
-      size: 524206569
-    - path: ../models/scaler.pkl
-      hash: md5
-      md5: 4c1cfee4d3b46256a7e9dec407fa40b9
-      size: 1407
+      md5: 0bff9e7044dd6f86dbbe322a82529b31
+      size: 41495561
     - path: ../models/xgboost.pkl
       hash: md5
-      md5: 1a382ac8cdf8e79224788cb4af69f5dd
-      size: 460927
+      md5: c6738279bd94ef96bcc22df2909397a9
+      size: 1249087
   evaluate:
     cmd: python src/3_evaluate.py
     deps:
-    - path: ../data/X_test_scaled.csv
+    - path: ../data/processed_test.csv
       hash: md5
-      md5: ac2786dd1bc9f9708726d719f4528a13
-      size: 185443758
-    - path: ../data/y_test.csv
+      md5: d4745c7c0dd03b257de6949d7b85880e
+      size: 84664966
+    - path: ../models/metadata.json
       hash: md5
-      md5: 307fc05a44b8c5177825db0d2d4086d2
-      size: 1667167
+      md5: 5c3b4e3ed28e86e31e7a101cf71cd45e
+      size: 552
     - path: ../models/random_forest.pkl
       hash: md5
-      md5: 0bf6fa176c2aaf345a7cf2249fd1d413
-      size: 524206569
+      md5: 0bff9e7044dd6f86dbbe322a82529b31
+      size: 41495561
     - path: ../models/xgboost.pkl
       hash: md5
-      md5: 1a382ac8cdf8e79224788cb4af69f5dd
-      size: 460927
+      md5: c6738279bd94ef96bcc22df2909397a9
+      size: 1249087
     - path: src/3_evaluate.py
       hash: md5
-      md5: 5500f196db8799b6e63b98f1445a3658
-      size: 3986
-    params:
-      params.yaml:
-        evaluate:
-          xgb_threshold: 0.3
+      md5: 917dd693a74da8d1493b1e36567f81bd
+      size: 3284
     outs:
     - path: ../metrics/scores.json
       hash: md5
-      md5: f875491c43273fee45d0af701cf102a5
-      size: 259
+      md5: 602746228f4821ff09b65b616325556b
+      size: 338

@@ -1,10 +1,10 @@
 # dvc.yaml
 # ─────────────────────────────────────────────────────────────
-# All paths use ../ because data/ and models/ are in the
-# MAIN folder, one level above dvc-pipeline/
+# All paths use ../ because data/, models/ and metrics/ are in the
+# repo root, one level above dvc-pipeline2/
 #
-# Run from inside dvc-pipeline/:
-#   cd dvc-pipeline
+# Run from inside dvc-pipeline2/:
+#   cd dvc-pipeline2
 #   dvc repro
 # ─────────────────────────────────────────────────────────────
 
@@ -15,30 +15,30 @@ stages:
     cmd: python src/1_preprocess.py
     deps:
       - src/1_preprocess.py
+      - ../fraudshield/features.py
       - ../data/FraudTrain.csv
       - ../data/FraudTest.csv
     params:
-      - preprocess
       - data
     outs:
       - ../data/processed_train.csv
       - ../data/processed_test.csv
+      - ../models/encoder.pkl
 
   # ── STAGE 2: Train ───────────────────────────────────────────
   train:
     cmd: python src/2_train.py
     deps:
       - src/2_train.py
+      - ../fraudshield/features.py
+      - ../fraudshield/modeling.py
       - ../data/processed_train.csv
-      - ../data/processed_test.csv
     params:
       - train
     outs:
       - ../models/random_forest.pkl
       - ../models/xgboost.pkl
-      - ../models/scaler.pkl
-      - ../data/X_test_scaled.csv
-      - ../data/y_test.csv
+      - ../models/metadata.json
 
   # ── STAGE 3: Evaluate ────────────────────────────────────────
   evaluate:
@@ -47,10 +47,8 @@ stages:
       - src/3_evaluate.py
       - ../models/random_forest.pkl
       - ../models/xgboost.pkl
-      - ../data/X_test_scaled.csv
-      - ../data/y_test.csv
-    params:
-      - evaluate
+      - ../models/metadata.json
+      - ../data/processed_test.csv
     metrics:
       - ../metrics/scores.json:
           cache: false

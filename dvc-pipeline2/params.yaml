@@ -1,18 +1,10 @@
 # params.yaml
 # ─────────────────────────────────────────────────────────────
-# Your folder structure:
+# Run `dvc repro` from inside dvc-pipeline2/.
+# data/, models/ and metrics/ live one level up, in the repo root.
 #
-#   ML-SERVING-FOR-FRAUDE/
-#   ├── data/              ← CSV files live HERE (main folder)
-#   │   ├── FraudTrain.csv
-#   │   └── FraudTest.csv
-#   └── dvc-pipeline/      ← you run dvc repro FROM HERE
-#       ├── params.yaml    ← this file
-#       ├── dvc.yaml
-#       └── src/
-#
-# Since data/ is ONE LEVEL UP from dvc-pipeline/,
-# all data paths start with ../data/
+# Feature definitions (categorical columns, engineered features) live in
+# fraudshield/features.py so the pipeline and the API share them.
 # ─────────────────────────────────────────────────────────────
 
 data:
@@ -20,37 +12,27 @@ data:
   test_path: ../data/FraudTest.csv
   processed_train: ../data/processed_train.csv
   processed_test: ../data/processed_test.csv
-  X_test_scaled: ../data/X_test_scaled.csv
-  y_test: ../data/y_test.csv
   models_dir: ../models
   metrics_dir: ../metrics
 
-preprocess:
-  cols_to_drop:
-    - "Unnamed: 0"
-    - cc_num
-    - first
-    - last
-    - street
-    - trans_num
-  cat_cols:
-    - merchant
-    - category
-    - gender
-    - city
-    - state
-    - job
-  current_year: 2026
-
 train:
   random_state: 42
-  smote: true
+  # How to handle class imbalance:
+  #   class_weight  RF class_weight="balanced_subsample", XGB scale_pos_weight=neg/pos
+  #   smotenc       oversample training rows with SMOTENC (categorical-aware SMOTE)
+  #   none          no correction
+  imbalance: class_weight
+  smotenc_sampling_strategy: 0.1   # minority/majority ratio after SMOTENC
+  # Most recent share of training data held out to choose decision thresholds.
+  val_fraction: 0.2
+  refit_on_full_train: true
   random_forest:
     n_estimators: 100
+    min_samples_leaf: 5
+    n_jobs: -1
     random_state: 42
   xgboost:
-    n_estimators: 100
+    n_estimators: 300
     learning_rate: 0.1
-
-evaluate:
-  xgb_threshold: 0.3
+    max_depth: 6
+    n_jobs: -1
