@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fraud Shield — Transaction Analyzer</title>
+  <meta name="description" content="Real-time credit card fraud detection powered by XGBoost ML model." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #080b14;
+      --surface:   rgba(255,255,255,0.04);
+      --border:    rgba(255,255,255,0.08);
+      --accent:    #6c63ff;
+      --accent2:   #a78bfa;
+      --danger:    #ff4d6d;
+      --success:   #22d3a0;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --radius:    16px;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated background ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 20% 10%, rgba(108,99,255,.18) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 50% at 80% 80%, rgba(255,77,109,.12) 0%, transparent 60%);
+      pointer-events: none;
+    }
+
+    /* ── Header ── */
+    header {
+      position: relative; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px 40px;
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      background: rgba(8,11,20,.7);
+    }
+
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo-icon {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--danger));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .logo-text { font-size: 1.25rem; font-weight: 700; letter-spacing: -.5px; }
+    .logo-text span { color: var(--accent2); }
+
+    .api-badge {
+      display: flex; align-items: center; gap: 8px;
+      font-size: .8rem; color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px 14px; border-radius: 99px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    /* ── Layout ── */
+    main {
+      position: relative; z-index: 1;
+      max-width: 1100px; margin: 0 auto;
+      padding: 48px 24px;
+    }
+
+    h1 {
+      font-size: clamp(1.8rem, 4vw, 2.8rem);
+      font-weight: 800; letter-spacing: -1px;
+      background: linear-gradient(135deg, #fff 40%, var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 8px;
+    }
+    .subtitle { color: var(--muted); font-size: .95rem; margin-bottom: 48px; }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(16px);
+      padding: 32px;
+    }
+
+    .section-label {
+      font-size: .7rem; font-weight: 600; letter-spacing: 1.5px;
+      color: var(--accent2); text-transform: uppercase; margin-bottom: 20px;
+    }
+
+    /* ── Grid form ── */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 16px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: .75rem; font-weight: 500; color: var(--muted); letter-spacing: .3px; }
+
+    input, select {
+      background: rgba(255,255,255,.04);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: .875rem;
+      font-family: inherit;
+      transition: border-color .2s, box-shadow .2s;
+      width: 100%;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(108,99,255,.2);
+    }
+    input::placeholder { color: var(--muted); }
+
+    /* ── Actions ── */
+    .actions {
+      display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 12px 28px; border-radius: 10px; font-size: .9rem;
+      font-weight: 600; font-family: inherit; cursor: pointer;
+      transition: transform .15s, box-shadow .2s, opacity .2s;
+      border: none;
+    }
+    .btn:active { transform: scale(.97); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      color: #fff;
+      box-shadow: 0 4px 24px rgba(108,99,255,.35);
+    }
+    .btn-primary:hover { box-shadow: 0 6px 32px rgba(108,99,255,.55); }
+    .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+
+    .btn-ghost {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .btn-ghost:hover { border-color: var(--accent2); color: var(--accent2); }
+
+    /* ── Result panel ── */
+    #result-panel {
+      margin-top: 32px;
+      display: none;
+      animation: fadeUp .4s ease;
+    }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:none} }
+
+    .result-card {
+      border-radius: var(--radius);
+      padding: 32px;
+      display: flex; flex-direction: column; gap: 24px;
+    }
+    .result-card.fraud {
+      background: linear-gradient(135deg, rgba(255,77,109,.12), rgba(255,77,109,.04));
+      border: 1px solid rgba(255,77,109,.35);
+    }
+    .result-card.legit {
+      background: linear-gradient(135deg, rgba(34,211,160,.10), rgba(34,211,160,.03));
+      border: 1px solid rgba(34,211,160,.35);
+    }
+
+    .verdict {
+      display: flex; align-items: center; gap: 16px;
+    }
+    .verdict-icon {
+      width: 56px; height: 56px; border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 28px;
+    }
+    .fraud .verdict-icon { background: rgba(255,77,109,.18); }
+    .legit .verdict-icon { background: rgba(34,211,160,.18); }
+
+    .verdict-label {
+      font-size: 2rem; font-weight: 800; letter-spacing: -1px;
+    }
+    .fraud .verdict-label { color: var(--danger); }
+    .legit .verdict-label { color: var(--success); }
+
+    .verdict-sub { font-size: .85rem; color: var(--muted); margin-top: 2px; }
+
+    /* ── Probability bars ── */
+    .prob-row { display: flex; flex-direction: column; gap: 10px; }
+    .prob-item { display: flex; flex-direction: column; gap: 6px; }
+    .prob-header { display: flex; justify-content: space-between; font-size: .82rem; font-weight: 500; }
+    .prob-track {
+      height: 8px; border-radius: 99px;
+      background: rgba(255,255,255,.07);
+      overflow: hidden;
+    }
+    .prob-fill {
+      height: 100%; border-radius: 99px;
+      transition: width 1s cubic-bezier(.34,1.56,.64,1);
+    }
+    .fill-fraud { background: linear-gradient(90deg, #ff4d6d, #ff6b6b); }
+    .fill-legit { background: linear-gradient(90deg, #22d3a0, #34d399); }
+
+    /* ── Spinner ── */
+    .spinner {
+      width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.3);
+      border-top-color: #fff; border-radius: 50%;
+      animation: spin .7s linear infinite; display: inline-block;
+    }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* ── Error toast ── */
+    #error-box {
+      display: none; margin-top: 16px;
+      padding: 14px 18px; border-radius: 10px;
+      background: rgba(255,77,109,.1); border: 1px solid rgba(255,77,109,.3);
+      color: #ff8095; font-size: .85rem;
+    }
+
+    @media(max-width:600px){
+      header { padding: 16px 20px; }
+      main   { padding: 32px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🛡️</div>
+    <span class="logo-text">Fraud<span>Shield</span></span>
+  </div>
+  <div class="api-badge">
+    <span class="dot"></span>
+    API Online
+  </div>
+</header>
+
+<main>
+  <h1>Transaction Analyzer</h1>
+  <p class="subtitle">Enter transaction details below to detect fraud in real-time using our XGBoost model.</p>
+
+  <div class="card">
+    <div class="section-label">Transaction Details</div>
+    <form id="predict-form">
+      <div class="form-grid">
+        <div class="field">
+          <label for="trans_date_trans_time">Transaction Time</label>
+          <input type="datetime-local" id="trans_date_trans_time" name="trans_date_trans_time" value="2020-06-21T12:14:25" step="1" required />
+        </div>
+        <div class="field">
+          <label for="merchant">Merchant</label>
+          <input type="text" id="merchant" name="merchant" value="fraud_Kirlin and Sons" required />
+        </div>
+        <div class="field">
+          <label for="category">Category</label>
+          <input type="text" id="category" name="category" value="personal_care" list="categories" required />
+        </div>
+        <div class="field">
+          <label for="amt">Amount ($)</label>
+          <input type="number" id="amt" name="amt" value="2.86" step="0.01" min="0.01" required />
+        </div>
+        <div class="field">
+          <label for="gender">Gender (M/F)</label>
+          <input type="text" id="gender" name="gender" value="M" maxlength="1" required />
+        </div>
+        <div class="field">
+          <label for="dob">Date of Birth</label>
+          <input type="date" id="dob" name="dob" value="1968-03-19" required />
+        </div>
+        <div class="field">
+          <label for="job">Job</label>
+          <input type="text" id="job" name="job" value="Mechanical engineer" required />
+        </div>
+        <div class="field">
+          <label for="city">City</label>
+          <input type="text" id="city" name="city" value="Columbia" required />
+        </div>
+        <div class="field">
+          <label for="state">State</label>
+          <input type="text" id="state" name="state" value="SC" maxlength="2" required />
+        </div>
+        <div class="field">
+          <label for="zip">ZIP Code</label>
+          <input type="number" id="zip" name="zip" value="29209" required />
+        </div>
+        <div class="field">
+          <label for="city_pop">City Population</label>
+          <input type="number" id="city_pop" name="city_pop" value="333497" min="0" required />
+        </div>
+        <div class="field">
+          <label for="lat">Card Holder Latitude</label>
+          <input type="number" id="lat" name="lat" value="33.9659" step="any" required />
+        </div>
+        <div class="field">
+          <label for="long">Card Holder Longitude</label>
+          <input type="number" id="long" name="long" value="-80.9355" step="any" required />
+        </div>
+        <div class="field">
+          <label for="merch_lat">Merchant Latitude</label>
+          <input type="number" id="merch_lat" name="merch_lat" value="33.986391" step="any" required />
+        </div>
+        <div class="field">
+          <label for="merch_long">Merchant Longitude</label>
+          <input type="number" id="merch_long" name="merch_long" value="-81.200714" step="any" required />
+        </div>
+      </div>
+
+      <div class="section-label" style="margin-top:28px">Card History (earlier transactions)</div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="seconds_since_last_txn">Seconds Since Last Txn (blank = none)</label>
+          <input type="number" id="seconds_since_last_txn" name="seconds_since_last_txn" value="86400" step="any" min="0" />
+        </div>
+        <div class="field">
+          <label for="txn_count_1h">Card Txns in Last Hour</label>
+          <input type="number" id="txn_count_1h" name="txn_count_1h" value="0" min="0" required />
+        </div>
+        <div class="field">
+          <label for="txn_count_24h">Card Txns in Last 24h</label>
+          <input type="number" id="txn_count_24h" name="txn_count_24h" value="1" min="0" required />
+        </div>
+        <div class="field">
+          <label for="card_mean_amt">Card Avg Amount (blank = none)</label>
+          <input type="number" id="card_mean_amt" name="card_mean_amt" value="45.10" step="any" min="0" />
+        </div>
+        <div class="field">
+          <label for="merchant_seen_before">Card Used at Merchant Before</label>
+          <select id="merchant_seen_before" name="merchant_seen_before">
+            <option value="true" selected>Yes</option>
+            <option value="false">No</option>
+          </select>
+        </div>
+      </div>
+      <datalist id="categories"><option value="entertainment"><option value="food_dining"><option value="gas_transport"><option value="grocery_net"><option value="grocery_pos"><option value="health_fitness"><option value="home"><option value="kids_pets"><option value="misc_net"><option value="misc_pos"><option value="personal_care"><option value="shopping_net"><option value="shopping_pos"><option value="travel"></datalist>
+
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" id="submit-btn">
+          Analyze Transaction
+        </button>
+        <button type="button" class="btn btn-ghost" id="reset-btn">Reset</button>
+      </div>
+    </form>
+
+    <div id="error-box"></div>
+  </div>
+
+  <!-- Result -->
+  <div id="result-panel">
+    <div class="result-card" id="result-card">
+      <div class="verdict">
+        <div class="verdict-icon" id="verdict-icon"></div>
+        <div>
+          <div class="verdict-label" id="verdict-label"></div>
+          <div class="verdict-sub" id="verdict-sub"></div>
+        </div>
+      </div>
+
+      <div class="prob-row">
+        <div class="prob-item">
+          <div class="prob-header">
+            <span>🔴 Fraud Probability</span>
+            <span id="fraud-pct">—</span>
+          </div>
+          <div class="prob-track">
+            <div class="prob-fill fill-fraud" id="fraud-bar" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="prob-item">
+          <div class="prob-header">
+            <span>🟢 Legit Probability</span>
+            <span id="legit-pct">—</span>
+          </div>
+          <div class="prob-track">
+            <div class="prob-fill fill-legit" id="legit-bar" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const form       = document.getElementById('predict-form');
+  const submitBtn  = document.getElementById('submit-btn');
+  const resetBtn   = document.getElementById('reset-btn');
+  const resultPanel= document.getElementById('result-panel');
+  const resultCard = document.getElementById('result-card');
+  const errorBox   = document.getElementById('error-box');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorBox.style.display = 'none';
+    resultPanel.style.display = 'none';
+
+    // Build payload with the types the API expects
+    const strings  = ['merchant','category','gender','city','state','job','dob'];
+    const numbers  = ['amt','zip','lat','long','city_pop','merch_lat','merch_long',
+                      'txn_count_1h','txn_count_24h'];
+    const nullable = ['seconds_since_last_txn','card_mean_amt'];
+    const payload = {};
+    for (const f of strings) payload[f] = document.getElementById(f).value.trim();
+    for (const f of numbers) payload[f] = Number(document.getElementById(f).value);
+    for (const f of nullable) {
+      const v = document.getElementById(f).value;
+      payload[f] = v === '' ? null : Number(v);
+    }
+    payload.trans_date_trans_time = document.getElementById('trans_date_trans_time').value;
+    payload.merchant_seen_before = document.getElementById('merchant_seen_before').value === 'true';
+
+    // Loading state
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner"></span>&nbsp; Analyzing…';
+
+    try {
+      const res = await fetch('/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        const msg = Array.isArray(err.detail)
+          ? err.detail.map(d => d.loc.slice(-1)[0] + ': ' + d.msg).join('; ')
+          : err.detail;
+        throw new Error(msg || 'Prediction failed');
+      }
+
+      const data = await res.json();
+      showResult(data);
+    } catch (err) {
+      errorBox.textContent = '⚠️  ' + err.message;
+      errorBox.style.display = 'block';
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = 'Analyze Transaction';
+    }
+  });
+
+  resetBtn.addEventListener('click', () => {
+    form.reset();
+    resultPanel.style.display = 'none';
+    errorBox.style.display = 'none';
+  });
+
+  function showResult(data) {
+    const isFraud = data.prediction === 1;
+    const fraudPct = (data.fraud_probability * 100).toFixed(1);
+    const legitPct = (data.legit_probability * 100).toFixed(1);
+
+    resultCard.className = 'result-card ' + (isFraud ? 'fraud' : 'legit');
+    document.getElementById('verdict-icon').textContent = isFraud ? '🚨' : '✅';
+    document.getElementById('verdict-label').textContent = data.label;
+    document.getElementById('verdict-sub').textContent = isFraud
+      ? 'This transaction has been flagged as potentially fraudulent.'
+      : 'This transaction appears to be legitimate.';
+
+    document.getElementById('fraud-pct').textContent = fraudPct + '%';
+    document.getElementById('legit-pct').textContent = legitPct + '%';
+
+    resultPanel.style.display = 'block';
+
+    // Animate bars after display
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById('fraud-bar').style.width = fraudPct + '%';
+        document.getElementById('legit-bar').style.width = legitPct + '%';
+      });
+    });
+  }
+</script>
+
+</body>
+</html>
